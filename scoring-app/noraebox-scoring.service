@@ -1,0 +1,14 @@
+[Unit]
+Description=Noraebox GPU scoring service
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Restart=always
+WorkingDirectory=/opt/norebox/scoring-app
+ExecStartPre=-/usr/bin/docker rm -f noraebox-scoring
+ExecStart=/usr/bin/docker run --name noraebox-scoring --gpus all --env-file /opt/norebox/scoring-app/.env -p 8010:8010 -v /opt/norebox/scoring-data:/app/data noraebox-scoring:latest
+ExecStop=/usr/bin/docker stop noraebox-scoring
+
+[Install]
+WantedBy=multi-user.target

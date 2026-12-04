@@ -1,0 +1,5 @@
+.env
+.numba_cache/
+data/
+__pycache__/
+*.py[cod]

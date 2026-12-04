@@ -1,0 +1,7 @@
+runpod>=1.7,<2
+python-dotenv>=1.0,<2
+numpy>=2.2,<3
+soundfile>=0.13,<1
+soxr>=1.0,<2
+demucs==4.0.1
+rmvpe-infer @ git+https://github.com/openmirlab/rmvpe-infer.git@014572b7d4fdafb570396da4fb350eb627e6e279
