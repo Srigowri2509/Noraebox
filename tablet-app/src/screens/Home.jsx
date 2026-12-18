@@ -7,6 +7,7 @@ import QueueList from "../components/QueueList.jsx";
 import Playlists from "../components/Playlists.jsx";
 import BookingSongCodePanel from "../components/BookingSongCodePanel.jsx";
 import FoodOrderModal from "../components/FoodOrderModal.jsx";
+import ScoringPanel from "../scoring/ScoringPanel.jsx";
 import useSongSearch from "../hooks/useSongSearch.jsx";
 import usePrefixSearch, { filterSongs } from "../hooks/usePrefixSearch.jsx";
 import useRecommendationSession from "../hooks/useRecommendationSession.js";
@@ -34,60 +35,17 @@ export default function Home() {
   const [skipLocked, setSkipLocked] = useState(false);
   const [isSongPlaying, setIsSongPlaying] = useState(false);
   const [foodOrderOpen, setFoodOrderOpen] = useState(false);
-  const [foodReminder, setFoodReminder] = useState(false);
-  const [foodSessionId, setFoodSessionId] = useState(null);
   const skipUnlockTimerRef = useRef(null);
-  const foodReminderTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (skipUnlockTimerRef.current) clearTimeout(skipUnlockTimerRef.current);
-      if (foodReminderTimerRef.current) clearTimeout(foodReminderTimerRef.current);
     };
   }, []);
 
   const currentRoomId = roomId || room?.id;
 
-  useEffect(() => {
-    if (!currentRoomId) return undefined;
-    let cancelled = false;
-
-    const checkSession = async () => {
-      try {
-        const data = await api(`/rooms/${currentRoomId}/session`);
-        const session = data?.session;
-        const active = session && (session.status === "active" || session.status === "playing");
-        if (!active || !session.id || cancelled) return;
-        setFoodSessionId(String(session.id));
-        const reminderKey = `food_order_reminder:${session.id}`;
-        if (localStorage.getItem(reminderKey) || foodReminderTimerRef.current) return;
-        foodReminderTimerRef.current = window.setTimeout(() => {
-          foodReminderTimerRef.current = null;
-          if (cancelled || localStorage.getItem(reminderKey)) return;
-          localStorage.setItem(reminderKey, "shown");
-          setFoodReminder(true);
-          setFoodOrderOpen(true);
-        }, 45_000);
-      } catch {
-        // Session polling already exists elsewhere; the food reminder is best-effort.
-      }
-    };
-
-    void checkSession();
-    const interval = window.setInterval(checkSession, 5000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      if (foodReminderTimerRef.current) {
-        window.clearTimeout(foodReminderTimerRef.current);
-        foodReminderTimerRef.current = null;
-      }
-    };
-  }, [currentRoomId]);
-
   const openFoodOrder = () => {
-    if (foodSessionId) localStorage.setItem(`food_order_reminder:${foodSessionId}`, "shown");
-    setFoodReminder(false);
     setFoodOrderOpen(true);
   };
 
@@ -802,21 +760,20 @@ const filteredSongs = useMemo(() => {
       {/* Semi-transparent overlay for readability (stronger so UI stays legible on busy art) */}
       <div className="fixed inset-0 bg-[#0B0F17]/78 -z-10" aria-hidden />
 
-      <Header onOrderFood={openFoodOrder} />
+      <Header
+        onOrderFood={openFoodOrder}
+        challengeControl={<ScoringPanel roomId={currentRoomId} />}
+      />
 
       <FoodOrderModal
         open={foodOrderOpen}
         roomId={currentRoomId}
-        reminder={foodReminder}
-        onClose={() => {
-          setFoodOrderOpen(false);
-          setFoodReminder(false);
-        }}
+        onClose={() => setFoodOrderOpen(false)}
       />
 
       <div
         className="mb-3 shrink-0 md:mb-4"
-        style={{ marginTop: "clamp(1rem, 2vh, 1.5rem)" }}
+        style={{ marginTop: "clamp(0.25rem, 0.75vh, 0.5rem)" }}
       >
         <SearchBar
           filters={filters}

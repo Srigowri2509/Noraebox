@@ -522,23 +522,6 @@ const VideoPlayer = forwardRef(
           if (stale()) return false;
         }
 
-        if (urgent && !afterTransition) {
-          // Stop the visible song immediately so skip feels instant on TV.
-          const cur = songEl();
-          if (cur) {
-            try {
-              cur.pause();
-              cur.muted = true;
-              cur.volume = 0;
-            } catch {
-              /* ignore */
-            }
-          }
-          if (needsNativeDecoderCare()) {
-            await silence(transRef.current);
-          }
-        }
-
         const incoming = nextEl();
         if (!incoming) {
           playbackBusyRef.current = false;
@@ -577,6 +560,25 @@ const VideoPlayer = forwardRef(
             incoming.currentTime = 0;
           } catch {
             /* ignore */
+          }
+        }
+
+        if (urgent && !afterTransition) {
+          // Keep the current song visible while the replacement is loading.
+          // Cut only once the incoming decoder is ready, avoiding a black gap
+          // when a skip arrives before the background download has completed.
+          const cur = songEl();
+          if (cur && cur !== incoming) {
+            try {
+              cur.pause();
+              cur.muted = true;
+              cur.volume = 0;
+            } catch {
+              /* ignore */
+            }
+          }
+          if (needsNativeDecoderCare()) {
+            await silence(transRef.current);
           }
         }
 

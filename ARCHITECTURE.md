@@ -1,5 +1,18 @@
 # Norebox Karaoke System - Complete Architecture Overview
 
+For a complete plain-language explanation, see [`SIMPLE_ARCHITECTURE.md`](SIMPLE_ARCHITECTURE.md).
+
+## Current Release Snapshot
+
+- **Documentation version:** 1.1
+- **Last updated:** 2026-11-24
+- **Applications:** Admin App, Tablet App, Display App, and FastAPI backend
+- **Latest Android artifacts:** Display App APK 89 and Tablet App 1.0.1 release APK
+
+### Version History
+
+For a non-technical summary of Noraebox releases and customer-facing improvements, see [`VERSION_HISTORY.md`](VERSION_HISTORY.md).
+
 ## 🏗️ System Architecture
 
 ```
@@ -41,9 +54,13 @@
 **Features:**
 - ✅ View all rooms from database
 - ✅ Select room and set session timing (hours/minutes)
+- ✅ Standard session quick-select options: 1 hour, 1.5 hours, and 2 hours
 - ✅ View room status (FREE/Active with timer)
 - ✅ Assign/unassign devices to rooms
 - ✅ Prevent duplicate room assignments (validation)
+- ✅ Schedule a Normal or Free Trial extension choice for the room display
+- ✅ Normal extension options: 30 minutes or 1 hour
+- ✅ Free Trial extension options: 1 hour or 1.5 hours
 - ✅ Auto-refresh every 2 seconds
 - ✅ Auto-end session when timer reaches 0
 
@@ -68,14 +85,22 @@
 **Features:**
 - ✅ Room selection (via device registration)
 - ✅ Browse songs from database
-- ✅ Search by title, artist, album, language
+- ✅ Redesigned search by title, artist, album, and language
+- ✅ Live song, artist, and album suggestions while typing
 - ✅ Filter by language dropdown
 - ✅ View top artists with images from database
+- ✅ Personalized song recommendations based on queue and guest selections
+- ✅ Suggest a missing song and optional artist when search returns no matches
+- ✅ Browse curated playlists and open their songs
+- ✅ Add an entire playlist to the room queue
 - ✅ Add songs to queue (allows duplicates)
 - ✅ Remove songs from queue
 - ✅ View current queue
 - ✅ "Ready to Sing?" button to start playback
 - ✅ Skip to next song
+- ✅ Browse and place room-service food orders through **Order Now**
+- ✅ View the active food order and add more items
+- ✅ Food ordering opens only from an explicit guest action; it does not auto-open
 - ✅ Auto-refresh queue every 2 seconds
 
 **Connection:**
@@ -89,6 +114,9 @@
 - `Home.jsx` - Main song browsing interface
 - `SearchBar.jsx` - Filter controls
 - `SearchResults.jsx` - Song list display
+- `Playlists.jsx` - Playlist rail and playlist selection
+- `BookingSongCodePanel.jsx` - Load a booking playlist from its code
+- `FoodOrderModal.jsx` - Food menu, cart, ordering, and active-order status
 - `TopArtists.jsx` - Top artists grid
 - `QueueList.jsx` - Current queue
 - `ReadyToSing.jsx` - Play/Skip controls
@@ -110,6 +138,13 @@
 - ✅ Shows default background when session ends
 - ✅ Calls `/playback/ended` when video finishes
 - ✅ Auto-starts next song if queue has items
+- ✅ Remote playback controls: pause/resume, rewind 10 seconds, and fast-forward 10 seconds
+- ✅ End-of-session screen listing the songs played during the session
+- ✅ Downloads/caches the upcoming song in the background on supported native displays
+- ✅ Keeps the current song visible until a skipped-to song is ready to play
+- ✅ Receives room-specific extension requests over WebSocket
+- ✅ Shows a scheduled extension popup only when 5 minutes or less remain
+- ✅ Supports Normal (30/60 minutes) and Free Trial (60/90 minutes) choices
 
 **Connection:**
 - API Base: `http://localhost:8000`
@@ -118,10 +153,13 @@
 - Song details: `GET /songs/{id}`
 - Queue: `GET /rooms/{id}/queue`
 - Playback end: `POST /rooms/{id}/playback/ended`
+- Extension channel: `WS /ws/display/{room_id}`
 
 **Key Components:**
 - `Display.jsx` - Main display logic
 - `VideoPlayer.jsx` - Video playback component
+- `PlaybackControls.jsx` - Android TV and Samsung/Tizen remote media controls
+- `SessionHistoryModal.jsx` - Current/final session song history
 - `Navbar.jsx` - Timer display
 - `NextBanner.jsx` - Next song preview
 - `RoomSelection.jsx` - Room selection screen
@@ -174,6 +212,19 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - ✅ `PUT /rooms/{room_id}/current` - Set current song
 - ✅ `POST /rooms/{room_id}/start` - Start session (sets `total_minutes`, `started_at`, `is_active`)
 - ✅ `POST /rooms/{room_id}/end` - End session (resets all session fields)
+- ✅ `POST /rooms/{room_id}/extension-prompt` - Schedule a Normal or Free Trial choice on the connected room display
+
+**Extension prompt payloads:**
+
+```json
+{
+  "prompt_type": "normal"
+}
+```
+
+- `normal` broadcasts options `[30, 60]`
+- `free_trial` broadcasts options `[60, 90]`
+- The Display App stores the request and presents it when the current session reaches the final five minutes.
 
 **Auto-End Logic:**
 - When `GET /rooms/{id}` is called, checks if `(now - started_at) >= (total_minutes * 60)`
@@ -402,10 +453,18 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - ✅ Device registration and assignment
 - ✅ Duplicate room assignment prevention
 - ✅ Song browsing and search
+- ✅ Live search suggestions and missing-song requests
+- ✅ Personalized song recommendations
+- ✅ Curated and booking-code playlists
 - ✅ Queue management (add, remove, view)
 - ✅ Playback control (start, skip, auto-continue)
+- ✅ TV remote pause/resume and 10-second seek controls
+- ✅ End-of-session played-song summary
+- ✅ Background next-song caching and faster skip handoff
 - ✅ Timer display (countdown from session start)
 - ✅ Auto-session end when timer expires
+- ✅ Scheduled Normal and Free Trial extension choices
+- ✅ Tablet room-service ordering without automatic modal interruption
 - ✅ Artist images from database
 - ✅ Language filtering
 - ✅ Top artists display
@@ -422,9 +481,10 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
    - `rooms.current_song_id` MUST be INTEGER (not UUID)
    - If it's UUID, you'll get: `invalid input syntax for type uuid: "11"`
 
-3. **Polling (No WebSockets)**
-   - All apps use polling (every 2 seconds)
-   - No real-time updates (acceptable for this use case)
+3. **Polling and WebSockets**
+   - Room, queue, session, and playback state primarily use polling.
+   - Room-specific extension requests use `WS /ws/display/{room_id}` for immediate delivery to the correct display.
+   - The display schedules the received choice locally until the session reaches five minutes remaining.
 
 4. **Room Selection**
    - Display-app requires room selection on first load
@@ -476,9 +536,17 @@ npm run dev
 | Session Management | ✅ Working | Start/End/Auto-end |
 | Queue Management | ✅ Working | Add/Remove/View |
 | Playback Control | ✅ Working | Start/Skip/Auto-continue |
+| TV Remote Controls | ✅ Working | Pause/resume and ±10-second seek |
+| Session Song Summary | ✅ Working | Final screen lists songs played during the session |
+| Next-Song Cache | ✅ Working | Native display background download and local playback preference |
 | Timer Display | ✅ Working | Countdown from session start |
+| Extension Prompts | ✅ Working | Normal and Free Trial choices at five minutes remaining |
 | Device Assignment | ✅ Working | With duplicate prevention |
-| Song Browsing | ✅ Working | Search/Filter/View |
+| Food Ordering | ✅ Working | Opens only when the guest selects Order Now |
+| Song Browsing | ✅ Working | Redesigned search, filters, and live suggestions |
+| Recommendations | ✅ Working | Personalized from queue and selection behavior |
+| Song Suggestions | ✅ Working | Guests can request missing songs |
+| Playlists | ✅ Working | Curated lists, booking codes, and add-all-to-queue |
 | Artist Images | ✅ Working | From database |
 
 ---
@@ -490,15 +558,25 @@ npm run dev
 - [ ] Admin can start session with timing
 - [ ] Tablet-app shows songs from database
 - [ ] Tablet-app can add songs to queue
+- [ ] Recommendations respond to queued and selected songs
+- [ ] A missing search result can be submitted as a song suggestion
+- [ ] A playlist opens and can be added to the queue
 - [ ] Display-app shows room selection
 - [ ] Display-app connects to same room as tablet
 - [ ] Play button in tablet starts video in display
 - [ ] Timer shows and counts down correctly
+- [ ] Normal extension prompt offers 30 minutes and 1 hour at five minutes remaining
+- [ ] Free Trial extension prompt offers 1 hour and 1.5 hours at five minutes remaining
+- [ ] Skipping keeps the current song visible until the next song is ready
+- [ ] TV remote can pause/resume and seek backward/forward by 10 seconds
+- [ ] The final display screen lists songs played during the session
+- [ ] Food ordering can place an order and show its active status
+- [ ] Order Now does not open without a guest tap
 - [ ] Session auto-ends when timer reaches 0
 - [ ] No two devices can be assigned to same room
 
 ---
 
-**Last Updated:** Current session
-**Architecture Version:** 1.0
+**Last Updated:** 2026-11-24
+**Architecture Version:** 1.1
 

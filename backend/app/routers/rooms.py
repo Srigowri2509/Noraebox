@@ -138,7 +138,7 @@ async def request_session_extension(
     payload: dict = Body(default=None),
     db: Session = Depends(get_db),
 ):
-    """Send a guest extension choice to the room display immediately."""
+    """Schedule a guest extension choice for the display's final five minutes."""
     prompt_type = (payload or {}).get("prompt_type", "normal")
     options_by_type = {
         "normal": [30, 60],
@@ -172,7 +172,7 @@ async def request_session_extension(
     if delivered == 0:
         raise HTTPException(status_code=409, detail="The room display is not connected")
     return {
-        "status": "sent",
+        "status": "scheduled",
         "prompt_type": prompt_type,
         "options": options_by_type[prompt_type],
         "displays_notified": delivered,

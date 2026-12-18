@@ -4,6 +4,9 @@ import VideoPlayer from "../components/VideoPlayer";
 import PlaybackControls from "../components/PlaybackControls";
 import SessionHistoryModal from "../components/SessionHistoryModal";
 import ExtensionPrompt from "../components/ExtensionPrompt";
+import ScoreOverlay from "../scoring/ScoreOverlay";
+import useChallengeScore from "../scoring/useChallengeScore";
+import { SCORE_TIERS, getScoreTier } from "../scoring/scoreTiers";
 import { api, API_BASE } from "../api";
 import { safeGet, safeSet, safeSessionGet, safeSessionSet } from "../utils/safeStorage";
 import { unlockAudio } from "../utils/audioUnlock";
@@ -28,11 +31,14 @@ import {
 // Transition clips bundled with the app (public/transcitions/*.mp4).
 const TRANSITION_IDS = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
 const TRANSCITIONS_FOLDER = "transcitions";
+const SCORE_VIDEO_IDS = SCORE_TIERS.map((tier) => tier.id);
+const SCORING_FOLDER = "scoring";
 // TVs poll less aggressively — 8 rooms × 1 req/s starves the WebView network
 // stack during video playback; backend itself handles load fine at ~3s intervals.
 const POLL_INTERVAL_MS = isTelevisionDisplay() ? 3000 : 1000;
 const FINAL_SUMMARY_DURATION_MS = 10 * 1000;
 const COUNTED_PLAY_SECONDS = 3;
+const EXTENSION_PROMPT_THRESHOLD_MS = 5 * 60 * 1000;
 
 // Acer/Android TV APKs: transitions stay on, but we avoid preloading extra
 // decoders during a song. VITE_LOW_POWER=true disables transitions entirely.
@@ -52,6 +58,25 @@ function buildTransitionVideoUrls() {
     }
     return `/${relativePath}`;
   });
+}
+
+function buildScoringVideoUrls() {
+  return Object.fromEntries(SCORE_VIDEO_IDS.map((id) => {
+    const relativePath = `${SCORING_FOLDER}/${id}.mp4`;
+    if (typeof window !== "undefined") {
+      try {
+        return [id, new URL(relativePath, window.location.href).href];
+      } catch {
+        /* fall through */
+      }
+    }
+    return [id, `/${relativePath}`];
+  }));
+}
+
+function scoringVideoFor(score, urls) {
+  if (!Number.isFinite(score)) return "";
+  return urls[getScoreTier(score).id] || "";
 }
 
 function pickRandom(list, avoid) {
@@ -175,13 +200,25 @@ async function resolveNextAfterEnded(endedRes, armedFallback) {
 export default function Display({ roomId }) {
   const videoRef = useRef(null);
   const transitionUrls = useMemo(() => buildTransitionVideoUrls(), []);
+  const scoringVideoUrls = useMemo(() => buildScoringVideoUrls(), []);
+
+  // The seven local score clips total less than 1 MB. Warm them into the web
+  // cache once so selecting a tier at song end does not add a network delay.
+  useEffect(() => {
+    Object.values(scoringVideoUrls).forEach((url) => {
+      void fetch(url, { cache: "force-cache" }).catch(() => {});
+    });
+  }, [scoringVideoUrls]);
 
   // UI state (Navbar only).
   const [timeLeft, setTimeLeft] = useState(null);
   const [nextSongBanner, setNextSongBanner] = useState(null);
   const [playedSongs, setPlayedSongs] = useState([]);
   const [finalSummaryVisible, setFinalSummaryVisible] = useState(false);
+  const [finalSummarySessionId, setFinalSummarySessionId] = useState(null);
   const [extensionPrompt, setExtensionPrompt] = useState(null);
+  const [scoreRevealScore, setScoreRevealScore] = useState(null);
+  const { prepareScore, waitForScore } = useChallengeScore(roomId);
 
   // Interaction gate: the browser blocks all autoplay until the user performs
   // a gesture. We show a fullscreen overlay on mount; a single click/tap/key
@@ -203,6 +240,7 @@ export default function Display({ roomId }) {
   const armedTransitionRef = useRef(""); // transition url armed for this song
   // After a natural song end we remember what the transition should resolve to.
   const transitionTargetRef = useRef(null); // { type: 'song', id, url } | { type: 'logo' }
+  const transitionResolutionRef = useRef(null); // backend next-song work running behind the score reveal
 
   // Session / timer coordination.
   const lastSessionIdRef = useRef(null);
@@ -345,6 +383,46 @@ export default function Display({ roomId }) {
     else void navigator.serviceWorker?.ready.then(show).catch(() => {});
   }, [roomId]);
 
+  const showScheduledExtensionIfDue = useCallback((remainingOverride = null) => {
+    const scheduled = scheduledExtensionRef.current;
+    if (!scheduled) return false;
+
+    const remainingMs = Number.isFinite(remainingOverride)
+      ? remainingOverride
+      : sessionEndMsRef.current == null
+        ? null
+        : Math.max(0, sessionEndMsRef.current - Date.now());
+    if (
+      remainingMs == null ||
+      remainingMs <= 0 ||
+      remainingMs > EXTENSION_PROMPT_THRESHOLD_MS
+    ) return false;
+
+    if (
+      scheduled.sessionId &&
+      activeSessionIdRef.current &&
+      sid(scheduled.sessionId) !== sid(activeSessionIdRef.current)
+    ) return false;
+
+    const options = Array.isArray(scheduled.options) ? scheduled.options : [30, 60];
+    const promptType = scheduled.promptType || "normal";
+    scheduledExtensionRef.current = null;
+    safeSessionSet(`extension_prompt_pending:${roomId}`, "");
+    setExtensionPrompt({
+      sessionId: scheduled.sessionId,
+      options,
+      promptType,
+      resumePlayback: false,
+    });
+    showExtensionNotification(options, promptType);
+    dbg.current.lastEvent = `extension prompt shown at five minutes (${promptType})`;
+    return true;
+  }, [roomId, showExtensionNotification]);
+
+  useEffect(() => {
+    showScheduledExtensionIfDue(timeLeft);
+  }, [showScheduledExtensionIfDue, timeLeft]);
+
   useEffect(() => {
     if (!roomId) return;
     try {
@@ -372,19 +450,16 @@ export default function Display({ roomId }) {
           if (message.type === "extension_prompt") {
             const options = Array.isArray(message.options) ? message.options : [30, 60];
             const promptType = message.promptType || "normal";
-            // An operator explicitly clicked Normal or Free trial, so show the
-            // choice immediately. The current song keeps playing underneath;
-            // dismissing this prompt must not run the between-song resume path.
-            scheduledExtensionRef.current = null;
-            safeSessionSet(`extension_prompt_pending:${roomId}`, "");
-            setExtensionPrompt({
+            const scheduled = {
               sessionId: message.sessionId,
               options,
               promptType,
-              resumePlayback: false,
-            });
-            showExtensionNotification(options, promptType);
-            dbg.current.lastEvent = `extension prompt shown immediately (${promptType})`;
+            };
+            scheduledExtensionRef.current = scheduled;
+            safeSessionSet(`extension_prompt_pending:${roomId}`, JSON.stringify(scheduled));
+            const remainingMs = Number(message.remainingSeconds) * 1000;
+            showScheduledExtensionIfDue(Number.isFinite(remainingMs) ? remainingMs : null);
+            dbg.current.lastEvent = `extension prompt scheduled (${promptType})`;
           }
         } catch (error) {
           console.warn("Invalid display message", error);
@@ -402,7 +477,7 @@ export default function Display({ roomId }) {
       window.clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [roomId, showExtensionNotification]);
+  }, [roomId, showScheduledExtensionIfDue]);
 
   // Run a playback operation in the background, never awaited by the poll loop.
   // A single in-flight op at a time; a stalled video call can therefore never
@@ -534,12 +609,14 @@ export default function Display({ roomId }) {
 
   const goToLogo = useCallback((reason = "goToLogo") => {
     cancelPlayCountQualification();
+    setScoreRevealScore(null);
     const wasLogo = stageRef.current === "LOGO";
     stageRef.current = "LOGO";
     currentSongIdRef.current = null;
     armedNextRef.current = null;
     armedTransitionRef.current = "";
     transitionTargetRef.current = null;
+    transitionResolutionRef.current = null;
     songEndLockRef.current = false;
     setNextSongBanner(null);
     if (!wasLogo) {
@@ -562,6 +639,7 @@ export default function Display({ roomId }) {
     armedNextRef.current = null;
     armedTransitionRef.current = "";
     transitionTargetRef.current = null;
+    transitionResolutionRef.current = null;
     extensionResumeTargetRef.current = null;
     extensionResumeBusyRef.current = false;
     scheduledExtensionRef.current = null;
@@ -574,6 +652,8 @@ export default function Display({ roomId }) {
     setTimeLeft(null);
     setNextSongBanner(null);
     setExtensionPrompt(null);
+    setScoreRevealScore(null);
+    setFinalSummarySessionId(activeSessionIdRef.current);
     setFinalSummaryVisible(true);
     if (summaryHideTimerRef.current) window.clearTimeout(summaryHideTimerRef.current);
     summaryHideTimerRef.current = window.setTimeout(() => {
@@ -618,15 +698,17 @@ export default function Display({ roomId }) {
       armedNextRef.current = null;
       armedTransitionRef.current = "";
       transitionTargetRef.current = null;
+      transitionResolutionRef.current = null;
       safeSet("lastVideo", url);
       dbg.current.lastEvent = `enterSong ${songId}`;
       qualifySongAfterThreeSeconds(songId);
       void onSongStarted(songId);
+      prepareScore(songId);
       return true;
     } finally {
       busyRef.current = false;
     }
-  }, [qualifySongAfterThreeSeconds]);
+  }, [prepareScore, qualifySongAfterThreeSeconds]);
 
   const resumeAfterExtensionPrompt = useCallback(async () => {
     if (extensionResumeBusyRef.current) return;
@@ -686,6 +768,7 @@ export default function Display({ roomId }) {
       const stale = () => seq !== driveSeqRef.current;
       console.log("[STATE] skip detected -> instant next", backendSongId);
       cancelPlayCountQualification();
+      setScoreRevealScore(null);
       transitionStartedAtRef.current = 0;
       transitionTargetRef.current = null;
       songEndLockRef.current = false;
@@ -696,12 +779,18 @@ export default function Display({ roomId }) {
       // blank forever while each new skip aborted the previous load.
       if (stageRef.current === "TRANSITION") {
         await videoRef.current?.abortTransition?.();
-      } else {
-        await videoRef.current?.interruptForSkip?.();
       }
       if (stale()) return false;
 
-      const armed = armedNextRef.current;
+      let armed = armedNextRef.current;
+      if (armed?.id === backendSongId && armed.url && !isArmedLocal(armed)) {
+        const upgraded = await tryUpgradeArmedToLocal(backendSongId, armed);
+        if (stale()) return false;
+        if (upgraded) {
+          armed = upgraded;
+          armedNextRef.current = upgraded;
+        }
+      }
       let ok = false;
       if (armed?.id === backendSongId && armed.url) {
         console.log("[CACHE] skip_path", {
@@ -829,68 +918,53 @@ export default function Display({ roomId }) {
     // Keep the ended song frame visible until the transition paints — releasing
     // the decoder here caused a blank screen (logs: SILENCE song → ~1s black).
 
-    // Backend advances the queue and returns the authoritative next song.
-    const endedRes = await postEnded();
-    console.log("[QUEUE] playback/ended", endedRes?.status, endedRes?.song_id ?? "—");
-    if (endedRes?.status === "next_started" && endedRes.song_id) {
-      backendSongIdRef.current = sid(endedRes.song_id);
-    }
-    const next = await resolveNextAfterEnded(endedRes, armedNextRef.current);
-    armedNextRef.current = next;
-    logReadyBeforeSongEnd(next?.id);
+    const endedSongId = currentSongIdRef.current;
+    // The hook has been caching provisional scores throughout playback, so
+    // this resolves synchronously in the normal Challenge Mode path.
+    const scorePromise = waitForScore(endedSongId);
 
-    if (next?.url) {
-      transitionTargetRef.current = {
-        type: "song",
-        id: sid(next.id),
-        url: next.url,
-        source: next.source || "remote",
-      };
-    } else {
-      transitionTargetRef.current = { type: "logo" };
-    }
+    // Resolve the backend queue in parallel. The score reveal must not wait for
+    // this network round trip; the five-second reveal gives the next song ample
+    // time to resolve and preload in the background.
+    const nextWorkPromise = (async () => {
+      const endedRes = await postEnded();
+      console.log("[QUEUE] playback/ended", endedRes?.status, endedRes?.song_id ?? "—");
+      if (endedRes?.status === "next_started" && endedRes.song_id) {
+        backendSongIdRef.current = sid(endedRes.song_id);
+      }
+      const next = await resolveNextAfterEnded(endedRes, armedNextRef.current);
+      armedNextRef.current = next;
+      logReadyBeforeSongEnd(next?.id);
 
-    const scheduledExtension = scheduledExtensionRef.current;
-    const remainingMs = sessionEndMsRef.current == null
-      ? null
-      : Math.max(0, sessionEndMsRef.current - Date.now());
-    const scheduledForCurrentSession =
-      !scheduledExtension?.sessionId ||
-      !activeSessionIdRef.current ||
-      sid(scheduledExtension.sessionId) === sid(activeSessionIdRef.current);
+      if (sid(currentSongIdRef.current) === sid(endedSongId)) {
+        transitionTargetRef.current = next?.url
+          ? {
+              type: "song",
+              id: sid(next.id),
+              url: next.url,
+              source: next.source || "remote",
+            }
+          : { type: "logo" };
+      }
 
-    // A prompt sent by the admin is consumed only at a song boundary and
-    // replaces that boundary's normal transition video.
-    if (
-      scheduledExtension &&
-      scheduledForCurrentSession &&
-      (remainingMs == null || remainingMs > 0)
-    ) {
-      const options = Array.isArray(scheduledExtension.options)
-        ? scheduledExtension.options
-        : [30, 60];
-      scheduledExtensionRef.current = null;
-      safeSessionSet(`extension_prompt_pending:${roomId}`, "");
-      extensionResumeTargetRef.current = transitionTargetRef.current;
-      transitionTargetRef.current = null;
-      transitionStartedAtRef.current = 0;
-      stageRef.current = "EXTENSION_PROMPT";
-      dbg.current.lastEvent = "extension prompt shown between songs";
-      const promptType = scheduledExtension.promptType || "normal";
-      setExtensionPrompt({ sessionId: scheduledExtension.sessionId, options, promptType });
-      showExtensionNotification(options, promptType);
-      return;
-    }
+      if (!next?.url && endedRes?.status === "next_started" && endedRes.song_id) {
+        dbg.current.lastEvent = "ended: fetch next FAIL, will recover from poll";
+      } else if (!next?.url) {
+        dbg.current.lastEvent = "ended: no next song";
+      }
+      return { endedRes, next };
+    })();
+    transitionResolutionRef.current = nextWorkPromise;
 
-    // Fallback: backend may have set current_song_id even if response parsing failed.
-    if (!next?.url && endedRes?.status === "next_started" && endedRes.song_id) {
-      dbg.current.lastEvent = "ended: fetch next FAIL, will recover from poll";
-    } else if (!next?.url) {
-      dbg.current.lastEvent = "ended: no next song";
-    }
+    // This normally resolves from the score cached during playback. If the
+    // cache missed, the bounded wait is 650ms so the reveal still starts in
+    // under one second with the prewarmed local video.
+    const finalScore = await scorePromise;
 
     // TV: skip transition clip — hardware decoder pool is too small.
     if (LOW_POWER) {
+      const { next } = await nextWorkPromise;
+      transitionResolutionRef.current = null;
       dbg.current.lastEvent = next?.url ? "TV direct next" : "TV direct logo";
       await videoRef.current?.prepareForNextSong?.();
       songEndLockRef.current = false;
@@ -915,6 +989,11 @@ export default function Display({ roomId }) {
     stageRef.current = "TRANSITION";
     transitionEndLockRef.current = false;
     transitionStartedAtRef.current = Date.now();
+    const scoreVideoUrl = scoringVideoFor(finalScore, scoringVideoUrls);
+    if (scoreVideoUrl) {
+      armedTransitionRef.current = scoreVideoUrl;
+      await videoRef.current?.armTransition(scoreVideoUrl);
+    }
     if (!armedTransitionRef.current) {
       const turl = pickRandom(transitionUrls);
       if (turl) {
@@ -922,16 +1001,21 @@ export default function Display({ roomId }) {
         await videoRef.current?.armTransition(turl);
       }
     }
-    // Samsung has one reliable decoder; loading the next song here would dim
-    // or interrupt the transition. It is loaded after the transition instead.
-    if (next?.url && !SAMSUNG_TV) {
-      void videoRef.current?.beginHandoffLoad?.(next.url);
-    }
     const transOk = await videoRef.current?.playTransition();
+    if (transOk && scoreVideoUrl) {
+      setScoreRevealScore(finalScore);
+    }
     if (!transOk) {
       console.warn("[STATE] transition play failed — handoff will still run");
     }
-  }, [cancelPlayCountQualification, postEnded, transitionUrls, enterSong, goToLogo, roomId, showExtensionNotification]);
+    const { next } = await nextWorkPromise;
+    transitionResolutionRef.current = null;
+    // Start the next-song download only after the transition is visible;
+    // playTransition intentionally clears the hidden song slot first.
+    if (next?.url && !SAMSUNG_TV) {
+      void videoRef.current?.beginHandoffLoad?.(next.url);
+    }
+  }, [cancelPlayCountQualification, postEnded, transitionUrls, scoringVideoUrls, enterSong, goToLogo, roomId, showExtensionNotification, waitForScore]);
 
   const commitHandoffSong = useCallback((songId, url) => {
     stageRef.current = "SONG";
@@ -945,7 +1029,8 @@ export default function Display({ roomId }) {
     dbg.current.lastEvent = `handoff OK ${songId}`;
     qualifySongAfterThreeSeconds(songId);
     void onSongStarted(songId);
-  }, [qualifySongAfterThreeSeconds]);
+    prepareScore(songId);
+  }, [prepareScore, qualifySongAfterThreeSeconds]);
 
   const tryHandoffToSong = useCallback(async (songId, url, source = "remote") => {
     if (!url) return false;
@@ -977,7 +1062,17 @@ export default function Display({ roomId }) {
     if (stageRef.current !== "TRANSITION") return;
     if (transitionEndLockRef.current) return;
     transitionEndLockRef.current = true;
+    setScoreRevealScore(null);
     transitionStartedAtRef.current = 0;
+    if (transitionResolutionRef.current) {
+      try {
+        await transitionResolutionRef.current;
+      } catch (error) {
+        console.warn("[QUEUE] transition resolution failed", error);
+      } finally {
+        transitionResolutionRef.current = null;
+      }
+    }
     const target = transitionTargetRef.current;
     // Keep target until handoff succeeds — poll uses it to avoid preempting.
 
@@ -1148,6 +1243,7 @@ export default function Display({ roomId }) {
             summaryHideTimerRef.current = null;
           }
           setFinalSummaryVisible(false);
+          setFinalSummarySessionId(null);
           const storageKey = `display_played_songs:${roomId}:${sessionKey}`;
           playedHistoryStorageKeyRef.current = storageKey;
           let savedHistory = [];
@@ -1524,7 +1620,15 @@ export default function Display({ roomId }) {
         <PlaybackControls playerRef={videoRef} />
       </div>
 
-      {finalSummaryVisible && !extensionPrompt ? <SessionHistoryModal roomId={roomId} finalScreen fallbackSongs={playedSongs} /> : null}
+      <ScoreOverlay score={scoreRevealScore} />
+      {finalSummaryVisible && !extensionPrompt ? (
+        <SessionHistoryModal
+          roomId={roomId}
+          sessionId={finalSummarySessionId}
+          finalScreen
+          fallbackSongs={playedSongs}
+        />
+      ) : null}
       {extensionPrompt ? (
         <ExtensionPrompt
           roomId={roomId}

@@ -1,0 +1,28 @@
+{
+  "track": "Maroon",
+  "artist": "Taylor Swift",
+  "input": "Taylor Swift - Maroon (Acapella - Vocals Only) - aesthetic acapellas.mp3",
+  "score": 100.0,
+  "rank": "Legend",
+  "pitch_score": 92.44,
+  "timing_coverage_score": 93.62,
+  "median_pitch_error_cents": 9.99,
+  "within_50_cents_percent": 88.98,
+  "within_100_cents_percent": 93.9,
+  "within_200_cents_percent": 95.69,
+  "comparison_seconds": 128.84,
+  "matched_reliable_frames": 12884,
+  "score_definition": "85% Gaussian pitch similarity (sigma 100 cents) + 15% aligned reliable-voicing F1; verified studio-reference matches normalize to 100",
+  "calibration": "studio-reference normalization enabled; customer scoring remains provisional and is not calibrated against human judges",
+  "alignment": {
+    "reference_start_seconds": 9.66,
+    "reference_end_seconds": 219.96,
+    "playback_time_scale": 1.0,
+    "mean_coarse_cost": 0.145756,
+    "method": "vocal-onset anchored duration-preserving affine melodic alignment",
+    "customer_vocal_start_seconds": 9.67,
+    "reference_vocal_start_seconds": 9.66
+  },
+  "recording_id": "maroon-spotdown-comparison",
+  "song_id": 1560
+}

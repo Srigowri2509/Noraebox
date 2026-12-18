@@ -1,0 +1,28 @@
+{
+  "track": "Someone Like You",
+  "artist": "Adele",
+  "input": "Adele - Someone Like You (Official Studio Acapella) - luvmadonna2.mp3",
+  "score": 100.0,
+  "rank": "Legend",
+  "pitch_score": 94.98,
+  "timing_coverage_score": 97.66,
+  "median_pitch_error_cents": 10.66,
+  "within_50_cents_percent": 91.04,
+  "within_100_cents_percent": 96.47,
+  "within_200_cents_percent": 98.79,
+  "comparison_seconds": 204.86,
+  "matched_reliable_frames": 20486,
+  "score_definition": "85% Gaussian pitch similarity (sigma 100 cents) + 15% aligned reliable-voicing F1; verified studio-reference matches normalize to 100",
+  "calibration": "studio-reference normalization enabled; customer scoring remains provisional and is not calibrated against human judges",
+  "alignment": {
+    "reference_start_seconds": 14.09,
+    "reference_end_seconds": 271.09,
+    "playback_time_scale": 1.0,
+    "mean_coarse_cost": 0.074356,
+    "method": "vocal-onset anchored duration-preserving affine melodic alignment",
+    "customer_vocal_start_seconds": 2.21,
+    "reference_vocal_start_seconds": 14.09
+  },
+  "recording_id": "someone-like-you-studio-acapella-comparison",
+  "song_id": null
+}

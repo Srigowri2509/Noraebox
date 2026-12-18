@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 
 const DUPLICATE_START_WINDOW_MS = 20_000;
+const SCORING_API_URL = import.meta.env.VITE_SCORING_API_URL || "http://localhost:8010";
 
 function collapseRapidDuplicateStarts(songs) {
   return songs.reduce((result, song) => {
@@ -21,11 +22,12 @@ function collapseRapidDuplicateStarts(songs) {
   }, []);
 }
 
-export default function SessionHistoryModal({ roomId, onClose, finalScreen = false, fallbackSongs = [] }) {
+export default function SessionHistoryModal({ roomId, sessionId, onClose, finalScreen = false, fallbackSongs = [] }) {
   const [songs, setSongs] = useState([]);
   const [historyType, setHistoryType] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [scoreSummary, setScoreSummary] = useState(null);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -45,6 +47,29 @@ export default function SessionHistoryModal({ roomId, onClose, finalScreen = fal
     const timer = window.setInterval(loadHistory, 5000);
     return () => window.clearInterval(timer);
   }, [loadHistory]);
+
+  useEffect(() => {
+    if (!finalScreen || !sessionId) return undefined;
+    let active = true;
+
+    const loadScoreSummary = async () => {
+      try {
+        const response = await fetch(`${SCORING_API_URL}/api/v1/sessions/${encodeURIComponent(sessionId)}/summary`);
+        if (!response.ok) throw new Error(`Score summary failed (${response.status})`);
+        const data = await response.json();
+        if (active) setScoreSummary(data);
+      } catch (err) {
+        console.warn("[SCORING] session summary unavailable", err);
+      }
+    };
+
+    loadScoreSummary();
+    const timer = window.setInterval(loadScoreSummary, 750);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [finalScreen, sessionId]);
 
   // Backend started-song history is authoritative. The local started-song
   // cache keeps the final screen useful if the history request is delayed.
@@ -87,6 +112,27 @@ export default function SessionHistoryModal({ roomId, onClose, finalScreen = fal
           </div>
           {!finalScreen ? <button type="button" onClick={onClose}>Close</button> : null}
         </div>
+        {finalScreen ? (
+          <div className="session-history__score-summary" aria-live="polite">
+            {scoreSummary?.average_score != null && Number.isFinite(Number(scoreSummary.average_score)) ? (
+              <>
+                <span className="session-history__score-label">SESSION AVERAGE</span>
+                <div className="session-history__score-number">
+                  <strong>{Number(scoreSummary.average_score).toFixed(1)}</strong>
+                  <span>/100</span>
+                </div>
+                <strong className="session-history__score-title">{scoreSummary.title}</strong>
+                <span className="session-history__score-count">
+                  {scoreSummary.song_count} scored {scoreSummary.song_count === 1 ? "song" : "songs"}
+                </span>
+              </>
+            ) : scoreSummary ? (
+              <span className="session-history__score-pending">No scored songs in this session</span>
+            ) : (
+              <span className="session-history__score-pending">Calculating session score…</span>
+            )}
+          </div>
+        ) : null}
         {loading ? <p className="display-modal__message">Loading history...</p> : null}
         {error ? <p className="display-modal__message display-modal__message--error">{error}</p> : null}
         {!loading && !error && displaySongs.length === 0 ? <p className="display-modal__message">No songs were played in this session.</p> : null}

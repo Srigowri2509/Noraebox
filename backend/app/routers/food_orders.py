@@ -23,6 +23,8 @@ MENU_ITEMS = [
     {"id": "cheese-balls", "name": "Cheese Balls", "description": "Crisp bites with a cheesy centre", "emoji": "🧀", "price": 170, "category": "Snacks", "supports_seasoning": True},
     {"id": "veg-nuggets", "name": "Veg Nuggets", "description": "Crisp vegetable nuggets", "emoji": "🟤", "price": 170, "category": "Snacks", "supports_seasoning": True},
     {"id": "paneer-sticks", "name": "Paneer Sticks", "description": "Crisp golden paneer sticks", "emoji": "🥢", "price": 190, "category": "Snacks", "supports_seasoning": True},
+    {"id": "biscoff-pudding", "name": "Biscoff Pudding", "description": "Creamy Biscoff dessert cup", "emoji": "🍮", "price": 80, "category": "Desserts", "supports_seasoning": False},
+    {"id": "choco-cup", "name": "Choco Cup", "description": "Rich chocolate dessert cup", "emoji": "🍫", "price": 90, "category": "Desserts", "supports_seasoning": False},
 ]
 
 SEASONINGS = [

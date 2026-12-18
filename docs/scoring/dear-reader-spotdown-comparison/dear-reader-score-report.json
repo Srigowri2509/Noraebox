@@ -1,0 +1,28 @@
+{
+  "track": "Dear Reader",
+  "artist": "Taylor Swift",
+  "input": "Taylor Swift - Dear Reader (Acapella - Vocals Only) - aesthetic acapellas.mp3",
+  "score": 100.0,
+  "rank": "Legend",
+  "pitch_score": 92.59,
+  "timing_coverage_score": 93.05,
+  "median_pitch_error_cents": 2.75,
+  "within_50_cents_percent": 90.01,
+  "within_100_cents_percent": 92.68,
+  "within_200_cents_percent": 95.14,
+  "comparison_seconds": 124.78,
+  "matched_reliable_frames": 12478,
+  "score_definition": "85% Gaussian pitch similarity (sigma 100 cents) + 15% aligned reliable-voicing F1; verified studio-reference matches normalize to 100",
+  "calibration": "studio-reference normalization enabled; customer scoring remains provisional and is not calibrated against human judges",
+  "alignment": {
+    "reference_start_seconds": 18.59,
+    "reference_end_seconds": 225.19,
+    "playback_time_scale": 1.0,
+    "mean_coarse_cost": 0.16162,
+    "method": "vocal-onset anchored duration-preserving affine melodic alignment",
+    "customer_vocal_start_seconds": 38.78,
+    "reference_vocal_start_seconds": 18.59
+  },
+  "recording_id": "dear-reader-spotdown-comparison",
+  "song_id": null
+}

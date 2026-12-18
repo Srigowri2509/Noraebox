@@ -26,6 +26,9 @@ build({
   define: {
     "import.meta.env": JSON.stringify({
       VITE_API_URL: process.env.VITE_API_URL || "http://16.112.20.5:8000",
+      // Android TV reaches the host scoring service through `adb reverse
+      // tcp:18010 tcp:8010`, avoiding LAN firewall and routing delays.
+      VITE_SCORING_API_URL: process.env.VITE_SCORING_API_URL || "http://127.0.0.1:18010",
       VITE_GITHUB_REPO: process.env.VITE_GITHUB_REPO || "Srigowri2509/Noraebox",
       VITE_LOW_POWER: process.env.VITE_LOW_POWER || "false",
       VITE_CACHE_ENABLED: process.env.VITE_CACHE_ENABLED || "true",

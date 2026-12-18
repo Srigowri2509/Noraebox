@@ -107,7 +107,7 @@ export default function RoomModal({ room, onClose, onStart, onExtend, onCancel, 
         {!loadingSession && !isFree && onRequestExtension ? (
           <div className="mb-8 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-center">
             <p className="mb-3 text-sm font-medium text-amber-800">
-              Send an extension choice to the room display now.
+              Schedule an extension choice for when 5 minutes remain.
             </p>
             <div className="grid grid-cols-2 gap-3">
               {[
@@ -131,9 +131,9 @@ export default function RoomModal({ room, onClose, onStart, onExtend, onCancel, 
                 >
                   <span className="block">
                     {sendingPrompt === prompt.type
-                      ? "Sending..."
+                      ? "Scheduling..."
                       : promptSent === prompt.type
-                        ? "Sent"
+                        ? "Scheduled"
                         : prompt.label}
                   </span>
                   <span className="mt-1 block text-xs font-medium text-amber-100">

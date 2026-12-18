@@ -61,6 +61,8 @@ const FALLBACK_MENU = {
     { id: "cheese-balls", name: "Cheese Balls", emoji: "🧀", price: 170, supports_seasoning: true },
     { id: "veg-nuggets", name: "Veg Nuggets", emoji: "🟤", price: 170, supports_seasoning: true },
     { id: "paneer-sticks", name: "Paneer Sticks", emoji: "🥢", price: 190, supports_seasoning: true },
+    { id: "biscoff-pudding", name: "Biscoff Pudding", emoji: "🍮", price: 80, category: "Desserts", supports_seasoning: false },
+    { id: "choco-cup", name: "Choco Cup", emoji: "🍫", price: 90, category: "Desserts", supports_seasoning: false },
   ],
   seasonings: [
     { id: "classic-salt", name: "Classic Salt", price: 0 },
@@ -170,8 +172,9 @@ export default function FoodOrderModal({ open, roomId, reminder = false, onClose
   );
 
   const sections = useMemo(() => [
-    { id: "burgers", title: "Burgers", icon: "🍔", items: menu.items.filter((item) => !item.supports_seasoning) },
-    { id: "snacks", title: "Snacks", icon: "🍟", items: menu.items.filter((item) => item.supports_seasoning) },
+    { id: "burgers", title: "Burgers", icon: "🍔", items: menu.items.filter((item) => item.category === "Burgers" || (!item.category && !item.supports_seasoning)) },
+    { id: "snacks", title: "Snacks", icon: "🍟", items: menu.items.filter((item) => item.category === "Snacks" || (!item.category && item.supports_seasoning)) },
+    { id: "desserts", title: "Desserts", icon: "🍮", items: menu.items.filter((item) => item.category === "Desserts") },
     { id: "dips", title: "Dips", icon: "🥣", items: menu.dips.map((item) => ({ ...item, kind: "dip", supports_seasoning: false })) },
     { id: "drinks", title: "Drinks", icon: "🥤", items: menu.drinks.map((item) => ({ ...item, kind: "drink", supports_seasoning: false })) },
   ].filter((section) => section.items.length), [menu]);
